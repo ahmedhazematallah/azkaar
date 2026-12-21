@@ -6,7 +6,7 @@
 - Create an upload keystore and keep a secure, backed-up copy of it and its passwords. Do not commit the keystore or `android/key.properties`.
 - Copy `android/key.properties.template` to `android/key.properties` and set `storePassword`, `keyPassword`, `keyAlias`, and `storeFile`. `storeFile` is resolved relative to the Android project root, so a path such as `upload-keystore.jks` should point to a file under `android/`.
 - Update the installed Flutter/Android toolchain to support API 36. This project currently inherits its compile and target SDK versions from Flutter 3.32.8, which uses API 35. Google Play requires new apps and updates for standard Android apps to target Android 16 (API 36) as of August 31, 2026. Install the API 36 Android SDK platform/build tools and use compatible Flutter and Android Gradle Plugin versions.
-- Set a new version and monotonically increasing build number in `pubspec.yaml` for the first upload and every subsequent Play release (currently `1.6.1+7`).
+- Set a new version and monotonically increasing build number in `pubspec.yaml` for every subsequent Play release (currently `1.6.2+8`).
 - Prepare the Play listing: app name, short/full descriptions, screenshots, 512×512 store icon, feature graphic, category, contact details, and a public privacy-policy URL. Complete Data safety, content rating, target audience, ads, and app-access declarations accurately in Play Console.
 
 ## Build and test
