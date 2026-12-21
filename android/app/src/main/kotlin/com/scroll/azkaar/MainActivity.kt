@@ -1,4 +1,4 @@
-package com.ahmedhazematallah.azkar.azkaar
+package com.scroll.azkaar
 
 import io.flutter.embedding.android.FlutterActivity
 
