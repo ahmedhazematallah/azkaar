@@ -1,5 +1,4 @@
 import java.util.Properties
-import java.io.FileInputStream
 import com.android.build.gradle.internal.api.BaseVariantOutputImpl
 
 plugins {
@@ -40,10 +39,11 @@ android {
         versionName = flutter.versionName
     }
 
-    val keystorePropertiesFile = rootProject.file("key.properties")
+    val keystorePropertiesFile = File(System.getProperty("user.home"), "android-keys/azkaar/key.properties")
+        .takeIf { it.isFile } ?: rootProject.file("key.properties")
     val keystoreProperties = Properties()
     if (keystorePropertiesFile.exists()) {
-        keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+        keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
     }
 
     signingConfigs {
