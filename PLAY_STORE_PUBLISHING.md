@@ -5,8 +5,8 @@
 - Create a Google Play developer account and a new app in Play Console using `com.scroll.azkaar`; the application ID cannot be changed after publishing.
 - Create an upload keystore and keep a secure, backed-up copy of it and its passwords. Do not commit the keystore or `android/key.properties`.
 - Keep your keystore outside the repository. Use `android/key.properties.template` as a guide for `~/android-keys/azkaar/key.properties`. Set `storeFile` to the absolute path of your keystore and fill in the alias and passwords. Restrict the directory to mode 700 and both files to 600. Gradle falls back to `android/key.properties` if the external file is absent. Relative keystore paths resolve from `android/`.
-- Update the installed Flutter/Android toolchain to support API 36. This project currently inherits its compile and target SDK versions from Flutter 3.32.8, which uses API 35. Google Play requires new apps and updates for standard Android apps to target Android 16 (API 36) as of August 31, 2026. Install the API 36 Android SDK platform/build tools and use compatible Flutter and Android Gradle Plugin versions.
-- Set a new version and monotonically increasing build number in `pubspec.yaml` for every subsequent Play release (currently `1.6.2+8`).
+- Install Android SDK Platform 36 and Build Tools 35.0.0. The app compiles against and targets API 36 with a minimum SDK of 24. Use JDK 17 with the project Gradle wrapper.
+- Set a new version and monotonically increasing build number in `pubspec.yaml` for every subsequent Play release.
 - Prepare the Play listing: app name, short/full descriptions, screenshots, 512×512 store icon, feature graphic, category, contact details, and a public privacy-policy URL. Complete Data safety, content rating, target audience, ads, and app-access declarations accurately in Play Console.
 
 ## Build and test
