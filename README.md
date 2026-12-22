@@ -9,6 +9,7 @@ A premium Flutter application for daily Islamic Azkar, featuring a modern "Short
 - **Glassmorphism UI**: Frosted-glass style cards for maximum readability and a premium feel.
 - **Multilingual Support**: Available in Arabic, English, French, German, Japanese, and Chinese.
 - **Customizable Experience**:
+  - Preview and select Noto Naskh Arabic (default) or Noto Kufi Arabic in Settings. Both fonts work offline, and the app remembers your choice.
   - Adjust font size dynamically (persists across sessions).
   - Toggle between "Counter Mode" and "Scroll Mode" (default).
 - **Progress Tracking**: Real-time progress visualization using a sleek pie chart.
@@ -28,10 +29,15 @@ flutter build web
 ```
 
 ### Android
-To build the APK:
+Configure your upload key in `~/android-keys/azkaar/key.properties` using the [signing instructions](PLAY_STORE_PUBLISHING.md#before-building). Then run one of these commands from the project root.
+
 ```bash
-flutter build apk --release
+./build_android_release.sh       # Installable APK
+./build_android_release.sh aab   # Google Play App Bundle
+./build_android_release.sh both  # Both formats
 ```
+
+The script uses the version from `pubspec.yaml` to save files such as `releases/1.6.2+8/scroll_azkaar-1.6.2+8.apk` and the matching `.aab`. Rebuilding the same version replaces the selected formats. Git ignores `releases/`, and `flutter clean` leaves it intact.
 
 ## Credits
 Azkar content sourced from [Azkaar Tripod](https://azkaar.tripod.com/azkar.htm).

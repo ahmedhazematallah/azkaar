@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -32,6 +31,16 @@ class ScrollAzkaarApp extends StatelessWidget {
   }
 }
 
+enum AzkarFont {
+  naskh('Noto Naskh Arabic', 2.0),
+  kufi('Noto Kufi Arabic', 2.15);
+
+  const AzkarFont(this.family, this.lineHeight);
+
+  final String family;
+  final double lineHeight;
+}
+
 class AzkarFeedPage extends StatefulWidget {
   const AzkarFeedPage({super.key});
 
@@ -41,6 +50,7 @@ class AzkarFeedPage extends StatefulWidget {
 
 class _AzkarFeedPageState extends State<AzkarFeedPage> {
   final PageController _pageController = PageController();
+  AzkarFont _font = AzkarFont.naskh;
   double _baseFontSize = 26.0;
   bool _showCounter = false; // Default OFF as requested
   String _language = 'Arabic';
@@ -61,6 +71,7 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
 
   final Map<String, Map<String, String>> _translations = {
     'Arabic': {
+      'font': 'خط الأذكار',
       'settings': 'الإعدادات',
       'enable_counter': 'تفعيل العداد',
       'counter_desc': 'إذا تم إيقافه، سيتم اعتبار الذكر مكتملاً بمجرد التمرير',
@@ -74,6 +85,7 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
       'developer': 'المطور',
     },
     'English': {
+      'font': 'Azkar font',
       'settings': 'Settings',
       'enable_counter': 'Enable Counter',
       'counter_desc': 'If disabled, zikr is marked done by scrolling',
@@ -87,6 +99,7 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
       'developer': 'Developer',
     },
     'French': {
+      'font': 'Police des invocations',
       'settings': 'Paramètres',
       'enable_counter': 'Activer le compteur',
       'counter_desc': 'Si désactivé, le zikr est marqué comme terminé par défilement',
@@ -100,6 +113,7 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
       'developer': 'Développeur',
     },
     'German': {
+      'font': 'Schriftart der Adhkar',
       'settings': 'Einstellungen',
       'enable_counter': 'Zähler aktivieren',
       'counter_desc': 'Wenn deaktiviert, wird Zikr durch Scrollen als erledigt markiert',
@@ -113,6 +127,7 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
       'developer': 'Entwickler',
     },
     'Japanese': {
+      'font': 'アズカールのフォント',
       'settings': '設定',
       'enable_counter': 'カウンターを有効にする',
       'counter_desc': '無効な場合、スクロールで完了と見なされます',
@@ -126,6 +141,7 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
       'developer': '開発者',
     },
     'Chinese': {
+      'font': '祈祷文字体',
       'settings': '设置',
       'enable_counter': '启用计数器',
       'counter_desc': '如果禁用，滑动将被视为完成',
@@ -169,11 +185,22 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
 
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final family = prefs.getString('font_family');
     setState(() {
+      _font = AzkarFont.values.firstWhere(
+        (font) => font.family == family,
+        orElse: () => AzkarFont.naskh,
+      );
       _baseFontSize = prefs.getDouble('font_size') ?? 26.0;
       _showCounter = prefs.getBool('show_counter') ?? false;
       _language = prefs.getString('language') ?? 'Arabic';
     });
+  }
+
+  Future<void> _saveFont(AzkarFont font) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('font_family', font.family);
   }
 
   Future<void> _saveFontSize(double size) async {
@@ -267,8 +294,9 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
                     color: Colors.black.withOpacity(0.8),
                     border: Border.all(color: Colors.white10),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
                     children: [
                       Container(
                         width: 40,
@@ -282,13 +310,13 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
                       const SizedBox(height: 10),
                       ExpansionTile(
                         leading: const Icon(Icons.settings, color: Color(0xFFC5A358)),
-                        title: Text(t('settings'), style: GoogleFonts.amiri(color: Colors.white, fontSize: 18)),
+                        title: Text(t('settings'), style: TextStyle(fontFamily: _font.family, color: Colors.white, fontSize: 18)),
                         iconColor: const Color(0xFFC5A358),
                         collapsedIconColor: Colors.white70,
                         children: [
                           SwitchListTile(
-                            title: Text(t('enable_counter'), style: GoogleFonts.amiri(color: Colors.white)),
-                            subtitle: Text(t('counter_desc'), style: GoogleFonts.amiri(color: Colors.white54, fontSize: 12)),
+                            title: Text(t('enable_counter'), style: TextStyle(fontFamily: _font.family, color: Colors.white)),
+                            subtitle: Text(t('counter_desc'), style: TextStyle(fontFamily: _font.family, color: Colors.white54, fontSize: 12)),
                             value: _showCounter,
                             activeColor: const Color(0xFFC5A358),
                             onChanged: (val) {
@@ -301,7 +329,7 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
                             },
                           ),
                           ListTile(
-                            title: Text(t('language'), style: GoogleFonts.amiri(color: Colors.white)),
+                            title: Text(t('language'), style: TextStyle(fontFamily: _font.family, color: Colors.white)),
                             trailing: DropdownButton<String>(
                               value: _language,
                               dropdownColor: Colors.black87,
@@ -321,12 +349,41 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
                               },
                             ),
                           ),
+                          const Divider(color: Colors.white12),
+                          ListTile(
+                            leading: const Icon(Icons.font_download_outlined, color: Color(0xFFC5A358)),
+                            title: Text(t('font'), style: TextStyle(fontFamily: _font.family)),
+                          ),
+                          for (final font in AzkarFont.values)
+                            RadioListTile<AzkarFont>(
+                              value: font,
+                              groupValue: _font,
+                              activeColor: const Color(0xFFC5A358),
+                              title: Text(font.family),
+                              subtitle: Text(
+                                'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ',
+                                textDirection: TextDirection.rtl,
+                                textAlign: TextAlign.left,
+                                style: TextStyle(
+                                  fontFamily: font.family,
+                                  fontSize: 21,
+                                  height: font.lineHeight,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              onChanged: (value) {
+                                if (value == null || value == _font) return;
+                                setState(() => _font = value);
+                                setModalState(() {});
+                                _saveFont(value);
+                              },
+                            ),
                         ],
                       ),
                       const SizedBox(height: 8),
                       ListTile(
                         leading: const Icon(Icons.info_outline, color: Color(0xFFC5A358)),
-                        title: Text(t('about'), style: GoogleFonts.amiri(color: Colors.white, fontSize: 18)),
+                        title: Text(t('about'), style: TextStyle(fontFamily: _font.family, color: Colors.white, fontSize: 18)),
                         onTap: () {
                           Navigator.pop(context);
                           _openAbout();
@@ -393,7 +450,8 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
                     const SizedBox(height: 20),
                     Text(
                       t('app_title'),
-                      style: GoogleFonts.amiri(
+                      style: TextStyle(
+                        fontFamily: _font.family,
                         fontSize: 28,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
@@ -402,7 +460,8 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
                     const SizedBox(height: 8),
                     Text(
                       t('about_desc'),
-                      style: GoogleFonts.amiri(
+                      style: TextStyle(
+                        fontFamily: _font.family,
                         fontSize: 14,
                         color: Colors.white70,
                       ),
@@ -419,14 +478,16 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
                         children: [
                           Text(
                             '${t('version')}: ',
-                            style: GoogleFonts.amiri(
+                            style: TextStyle(
+                              fontFamily: _font.family,
                               fontSize: 16,
                               color: Colors.white54,
                             ),
                           ),
                           Text(
                             packageInfo.version,
-                            style: GoogleFonts.amiri(
+                            style: TextStyle(
+                              fontFamily: _font.family,
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                               color: const Color(0xFFC5A358),
@@ -440,7 +501,8 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
                       onPressed: () => Navigator.of(context).pop(),
                       child: Text(
                         '✕',
-                        style: GoogleFonts.amiri(
+                        style: TextStyle(
+                          fontFamily: _font.family,
                           fontSize: 20,
                           color: Colors.white54,
                         ),
@@ -489,6 +551,7 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
               return AzkarCard(
                 key: ValueKey('zikr_${index}_$_resetVersion'),
                 zikr: filtered[index],
+                font: _font,
                 fontSize: _baseFontSize,
                 index: index + 1,
                 total: filtered.length,
@@ -552,7 +615,8 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
                 
                 Text(
                   t('app_title'),
-                  style: GoogleFonts.amiri(
+                  style: TextStyle(
+                    fontFamily: _font.family,
                     fontSize: 32,
                     fontWeight: FontWeight.bold,
                     color: Colors.white,
@@ -630,6 +694,7 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
 
 class AzkarCard extends StatefulWidget {
   final Zikr zikr;
+  final AzkarFont font;
   final double fontSize;
   final int index;
   final int total;
@@ -643,6 +708,7 @@ class AzkarCard extends StatefulWidget {
   const AzkarCard({
     super.key,
     required this.zikr,
+    required this.font,
     required this.fontSize,
     required this.index,
     required this.total,
@@ -718,14 +784,16 @@ class _AzkarCardState extends State<AzkarCard> {
                     children: [
                       Text(
                         '${widget.index} / ${widget.total}',
-                        style: GoogleFonts.amiri(
+                        style: TextStyle(
+                          fontFamily: widget.font.family,
                           color: Colors.white54,
                           fontSize: 14,
                         ),
                       ),
                       Text(
                         widget.categoryLabel,
-                        style: GoogleFonts.amiri(
+                        style: TextStyle(
+                          fontFamily: widget.font.family,
                           color: const Color(0xFFC5A358),
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
@@ -742,10 +810,12 @@ class _AzkarCardState extends State<AzkarCard> {
                         child: Text(
                           widget.zikr.text,
                           textAlign: TextAlign.center,
-                          style: GoogleFonts.amiri(
+                          style: TextStyle(
+                            fontFamily: widget.font.family,
                             fontSize: widget.fontSize,
                             color: Colors.white,
-                            height: 1.6,
+                            height: widget.font.lineHeight,
+                            leadingDistribution: TextLeadingDistribution.even,
                           ),
                         ),
                       ),
@@ -756,7 +826,8 @@ class _AzkarCardState extends State<AzkarCard> {
                     Text(
                       widget.zikr.description!,
                       textAlign: TextAlign.center,
-                      style: GoogleFonts.amiri(
+                      style: TextStyle(
+                        fontFamily: widget.font.family,
                         fontSize: 14,
                         color: Colors.white70,
                         fontStyle: FontStyle.italic,
@@ -820,7 +891,7 @@ class _AzkarCardState extends State<AzkarCard> {
                       icon: const Icon(Icons.keyboard_double_arrow_up, color: Color(0xFFC5A358)),
                       label: Text(
                         widget.backToStartLabel,
-                        style: GoogleFonts.amiri(color: const Color(0xFFC5A358), fontSize: 18),
+                        style: TextStyle(fontFamily: widget.font.family, color: const Color(0xFFC5A358), fontSize: 18),
                       ),
                     ).animate().fadeIn(delay: 500.ms).slideY(begin: 0.5, end: 0),
                   ],
