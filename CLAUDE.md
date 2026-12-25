@@ -51,13 +51,15 @@ flutter pub run flutter_launcher_icons:main
 lib/
 ├── main.dart              # Main application (UI, state, settings)
 └── data/
-    └── azkar_data.dart    # Zikr data model and supplications list
+    ├── azkar_data.dart    # Zikr data model and supplications list
+    └── progress.dart      # Saved progress and morning/evening periods
 ```
 
 ### State Management
 The app uses simple StatefulWidget with `setState` - no external state management libraries. State is persisted via `SharedPreferences`:
 - `font_size` (double): User's preferred text size (18.0 - 40.0)
 - `show_counter` (bool): Whether counter mode is enabled (default: false)
+- `progress` (JSON String): Counts, completed azkar and current page for both lists. Discarded when the period changes (morning: midnight to noon, evening: noon to midnight)
 - `language` (String): UI language (Arabic, English, French, German, Japanese, Chinese)
 
 ### Key Classes
@@ -69,7 +71,8 @@ The app uses simple StatefulWidget with `setState` - no external state managemen
 
 **`AzkarCard`** (`main.dart:403-594`)
 - Individual zikr card with glassmorphism design
-- Counter logic with animated visual feedback
+- Counter with animated visual feedback; counts live in the page state so they survive swiping
+- Puts the counter beside the text when short and wide, and tightens spacing on small screens
 - Uses `flutter_animate` for entrance animations
 
 **`Zikr`** (`data/azkar_data.dart:1-15`)
@@ -88,6 +91,7 @@ The app uses simple StatefulWidget with `setState` - no external state managemen
 
 ### Important Implementation Details
 - PageView uses `ValueKey('zikr_${index}_$_resetVersion')` to force widget rebuild when resetting progress
+- Long zikr text scrolls inside its card; moving on by swiping outside the text is intentional
 - `_isScrollingToStart` flag prevents scroll events from marking items during animated reset
 - Arabic text uses `Directionality(textDirection: TextDirection.rtl)` for proper rendering
 - Settings modal uses `StatefulBuilder` to allow independent modal state updates
