@@ -1,5 +1,6 @@
 import 'package:azkaar/data/azkar_data.dart' as data;
 import 'package:azkaar/main.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -172,6 +173,43 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('text size buttons open, stop at the limits and close', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'font_size': 38.0});
+    await start(tester);
+    final toggle = find.byTooltip('حجم الخط');
+    final smaller = find.byTooltip('تصغير الخط');
+    final larger = find.byTooltip('تكبير الخط');
+    expect(larger, findsNothing);
+    await tester.pump(const Duration(seconds: 2)); // Finish sliding in.
+
+    await tester.tap(toggle);
+    await tester.pump();
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(larger);
+      await tester.pump();
+    }
+    expect(card(tester).fontSize, 40);
+    for (var i = 0; i < 15; i++) {
+      await tester.tap(smaller);
+      await tester.pump();
+    }
+    expect(card(tester).fontSize, 18);
+
+    await goTo(tester, 1);
+    expect(smaller, findsNothing);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(smaller, findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(smaller, findsNothing);
+    await start(tester);
+    expect(card(tester).fontSize, 18);
+    await close(tester);
+  });
+
   testWidgets('unreadable saved progress is ignored', (tester) async {
     SharedPreferences.setMockInitialValues({'progress': '{"period":'});
     await start(tester);
@@ -209,16 +247,26 @@ void main() {
                 matching: find.byType(ClipRRect),
               ),
             );
-            for (final icon in [
-              Icons.menu_rounded,
-              Icons.nightlight_round,
-              Icons.add,
-              Icons.remove,
+            await tester.tap(find.byTooltip('حجم الخط'));
+            await tester.pump(const Duration(seconds: 1));
+            for (final control in [
+              find.byIcon(Icons.menu_rounded),
+              find.byIcon(Icons.nightlight_round),
+              find.byType(PieChart),
+              find.byTooltip('حجم الخط'),
+              find.byTooltip('تصغير الخط'),
+              find.byTooltip('تكبير الخط'),
             ]) {
-              final box = tester.getRect(find.byIcon(icon));
-              expect(safe.expandToInclude(box), safe, reason: '$icon');
-              expect(box.overlaps(cardBox), isFalse, reason: '$icon');
+              final box = tester.getRect(control);
+              expect(safe.expandToInclude(box), safe, reason: '$control');
+              expect(box.overlaps(cardBox), isFalse, reason: '$control');
             }
+            expect(
+              tester
+                  .getRect(find.byTooltip('تصغير الخط'))
+                  .overlaps(tester.getRect(find.byType(PieChart))),
+              isFalse,
+            );
             final title = tester.getRect(find.text('Scroll Azkaar'));
             expect(title.overlaps(cardBox), isFalse);
 
