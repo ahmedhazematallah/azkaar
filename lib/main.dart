@@ -84,7 +84,9 @@ class _AzkarFeedPageState extends State<AzkarFeedPage>
     'Arabic': {
       'text_size': 'حجم الخط',
       'smaller_text': 'تصغير الخط',
+      'smaller': 'تصغير',
       'larger_text': 'تكبير الخط',
+      'larger': 'تكبير',
       'font': 'خط الأذكار',
       'settings': 'الإعدادات',
       'enable_counter': 'تفعيل العداد',
@@ -101,7 +103,9 @@ class _AzkarFeedPageState extends State<AzkarFeedPage>
     'English': {
       'text_size': 'Text size',
       'smaller_text': 'Smaller text',
+      'smaller': 'Smaller',
       'larger_text': 'Larger text',
+      'larger': 'Larger',
       'font': 'Azkar font',
       'settings': 'Settings',
       'enable_counter': 'Enable Counter',
@@ -118,7 +122,9 @@ class _AzkarFeedPageState extends State<AzkarFeedPage>
     'French': {
       'text_size': 'Taille du texte',
       'smaller_text': 'Réduire le texte',
+      'smaller': 'Réduire',
       'larger_text': 'Agrandir le texte',
+      'larger': 'Agrandir',
       'font': 'Police des invocations',
       'settings': 'Paramètres',
       'enable_counter': 'Activer le compteur',
@@ -135,7 +141,9 @@ class _AzkarFeedPageState extends State<AzkarFeedPage>
     'German': {
       'text_size': 'Textgröße',
       'smaller_text': 'Text verkleinern',
+      'smaller': 'Kleiner',
       'larger_text': 'Text vergrößern',
+      'larger': 'Größer',
       'font': 'Schriftart der Adhkar',
       'settings': 'Einstellungen',
       'enable_counter': 'Zähler aktivieren',
@@ -152,7 +160,9 @@ class _AzkarFeedPageState extends State<AzkarFeedPage>
     'Japanese': {
       'text_size': '文字サイズ',
       'smaller_text': '文字を小さくする',
+      'smaller': '小さく',
       'larger_text': '文字を大きくする',
+      'larger': '大きく',
       'font': 'アズカールのフォント',
       'settings': '設定',
       'enable_counter': 'カウンターを有効にする',
@@ -169,7 +179,9 @@ class _AzkarFeedPageState extends State<AzkarFeedPage>
     'Chinese': {
       'text_size': '文字大小',
       'smaller_text': '缩小文字',
+      'smaller': '缩小',
       'larger_text': '放大文字',
+      'larger': '放大',
       'font': '祈祷文字体',
       'settings': '设置',
       'enable_counter': '启用计数器',
@@ -763,42 +775,47 @@ class _AzkarFeedPageState extends State<AzkarFeedPage>
                       ),
                     ),
                   ).animate().fadeIn(delay: 1.seconds).slideX(begin: -1, end: 0),
-                  const Spacer(),
-                  Row(
-                    children: [
-                      if (_showTextSizeButtons) ...[
-                        _TextSizeButton(
-                          label: 'أ',
-                          labelSize: 20,
-                          font: _font,
-                          tooltip: t('smaller_text'),
-                          onPressed: _baseFontSize > _minFontSize
-                              ? () => _changeFontSize(-2)
-                              : null,
-                        ),
-                        const SizedBox(width: 8),
-                        _TextSizeButton(
-                          label: 'أ',
-                          labelSize: 34,
-                          font: _font,
-                          tooltip: t('larger_text'),
-                          onPressed: _baseFontSize < _maxFontSize
-                              ? () => _changeFontSize(2)
-                              : null,
-                        ),
-                        const SizedBox(width: 16),
-                      ],
-                      _TextSizeButton(
-                        label: 'خط',
-                        labelSize: 20,
-                        font: _font,
-                        tooltip: t('text_size'),
-                        isSelected: _showTextSizeButtons,
-                        onPressed: () => setState(
-                          () => _showTextSizeButtons = !_showTextSizeButtons,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          children: [
+                            if (_showTextSizeButtons) ...[
+                              _TextSizeButton(
+                                label: t('smaller'),
+                                font: _font,
+                                tooltip: t('smaller_text'),
+                                onPressed: _baseFontSize > _minFontSize
+                                    ? () => _changeFontSize(-2)
+                                    : null,
+                              ),
+                              const SizedBox(width: 8),
+                              _TextSizeButton(
+                                label: t('larger'),
+                                font: _font,
+                                tooltip: t('larger_text'),
+                                onPressed: _baseFontSize < _maxFontSize
+                                    ? () => _changeFontSize(2)
+                                    : null,
+                              ),
+                              const SizedBox(width: 12),
+                            ],
+                            _TextSizeButton(
+                              label: 'خط',
+                              font: _font,
+                              tooltip: t('text_size'),
+                              isSelected: _showTextSizeButtons,
+                              onPressed: () => setState(
+                                () => _showTextSizeButtons = !_showTextSizeButtons,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ).animate().fadeIn(delay: 1.seconds).slideX(begin: 1, end: 0),
                 ],
               ),
@@ -810,11 +827,10 @@ class _AzkarFeedPageState extends State<AzkarFeedPage>
   }
 }
 
-/// A round glass button showing Arabic letters; faded when disabled.
+/// A glass button with a short text label; faded when disabled.
 class _TextSizeButton extends StatelessWidget {
   const _TextSizeButton({
     required this.label,
-    required this.labelSize,
     required this.font,
     required this.tooltip,
     required this.onPressed,
@@ -822,7 +838,6 @@ class _TextSizeButton extends StatelessWidget {
   });
 
   final String label;
-  final double labelSize;
   final AzkarFont font;
   final String tooltip;
   final VoidCallback? onPressed;
@@ -832,25 +847,27 @@ class _TextSizeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: tooltip,
-      onPressed: onPressed,
-      style: IconButton.styleFrom(
-        fixedSize: const Size.square(48),
-        padding: EdgeInsets.zero,
-        backgroundColor: isSelected ? Colors.white30 : Colors.white12,
-        disabledBackgroundColor: Colors.white10,
-        side: BorderSide(color: isSelected ? _gold : Colors.white24),
-      ),
-      icon: ExcludeSemantics(
+    return Tooltip(
+      message: tooltip,
+      excludeFromSemantics: true,
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size.square(48),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          shape: const StadiumBorder(),
+          backgroundColor: isSelected ? Colors.white30 : Colors.white12,
+          side: BorderSide(color: isSelected ? _gold : Colors.white24),
+        ),
         child: Text(
           label,
+          semanticsLabel: tooltip,
           textScaler: TextScaler.noScaling,
           style: TextStyle(
             fontFamily: font.family,
-            fontSize: labelSize,
-            height: 1.2,
-            fontWeight: FontWeight.w700,
+            fontSize: 16,
+            height: 1.4,
+            fontWeight: FontWeight.w600,
             color: onPressed == null ? Colors.white30 : _gold,
           ),
         ),
