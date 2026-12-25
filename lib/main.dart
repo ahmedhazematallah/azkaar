@@ -6,13 +6,16 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'dart:ui';
 import 'data/azkar_data.dart' as data;
 import 'data/azkar_data.dart' show Zikr;
+import 'data/progress.dart';
 
 void main() {
   runApp(const ScrollAzkaarApp());
 }
 
 class ScrollAzkaarApp extends StatelessWidget {
-  const ScrollAzkaarApp({super.key});
+  const ScrollAzkaarApp({super.key, this.now = DateTime.now});
+
+  final DateTime Function() now;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +29,7 @@ class ScrollAzkaarApp extends StatelessWidget {
           brightness: Brightness.dark,
         ),
       ),
-      home: const AzkarFeedPage(),
+      home: AzkarFeedPage(now: now),
     );
   }
 }
@@ -42,13 +45,17 @@ enum AzkarFont {
 }
 
 class AzkarFeedPage extends StatefulWidget {
-  const AzkarFeedPage({super.key});
+  const AzkarFeedPage({super.key, this.now = DateTime.now});
+
+  /// The clock, replaceable in tests.
+  final DateTime Function() now;
 
   @override
   State<AzkarFeedPage> createState() => _AzkarFeedPageState();
 }
 
-class _AzkarFeedPageState extends State<AzkarFeedPage> {
+class _AzkarFeedPageState extends State<AzkarFeedPage>
+    with WidgetsBindingObserver {
   final PageController _pageController = PageController();
   AzkarFont _font = AzkarFont.naskh;
   double _baseFontSize = 26.0;
@@ -56,7 +63,10 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
   String _language = 'Arabic';
   late bool _isMorning;
   
-  final Map<int, bool> _completedZikrs = {};
+  late AzkarProgress _saved;
+  bool _isLoaded = false;
+  ListProgress get _progress => _isMorning ? _saved.morning : _saved.evening;
+
   bool _isScrollingToStart = false;
   int _resetVersion = 0;
 
@@ -159,28 +169,54 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
   @override
   void initState() {
     super.initState();
-    final hour = DateTime.now().hour;
-    _isMorning = hour < 12; // midnight to noon = morning
+    final now = widget.now();
+    _isMorning = isMorningAt(now);
+    _saved = AzkarProgress(periodKey(now));
+    WidgetsBinding.instance.addObserver(this);
     _loadSettings();
     _pageController.addListener(_handleScroll);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pageController.removeListener(_handleScroll);
     _pageController.dispose();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _startNewPeriodIfNeeded();
+  }
+
+  /// Switches list and starts fresh once morning or evening has changed.
+  void _startNewPeriodIfNeeded() {
+    final now = widget.now();
+    if (periodKey(now) == _saved.period) return;
+    setState(() {
+      _isMorning = isMorningAt(now);
+      _saved = AzkarProgress(periodKey(now));
+      _resetVersion++;
+    });
+    _goToPage(0);
+    _saveProgress();
+  }
+
+  void _goToPage(int page) {
+    if (_pageController.hasClients) _pageController.jumpToPage(page);
+  }
+
   void _handleScroll() {
-    if (!_showCounter && !_isScrollingToStart) {
-      int currentPage = _pageController.page?.round() ?? 0;
-      if (!_completedZikrs.containsKey(currentPage) || _completedZikrs[currentPage] == false) {
-        setState(() {
-          _completedZikrs[currentPage] = true;
-        });
-      }
-    }
+    if (_isScrollingToStart) return;
+    final currentPage = _pageController.page?.round() ?? 0;
+    final isNewlyDone = !_showCounter && !_progress.done.contains(currentPage);
+    if (currentPage == _progress.page && !isNewlyDone) return;
+    setState(() {
+      _progress.page = currentPage;
+      if (isNewlyDone) _progress.done.add(currentPage);
+    });
+    _saveProgress();
   }
 
   Future<void> _loadSettings() async {
@@ -195,7 +231,19 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
       _baseFontSize = prefs.getDouble('font_size') ?? 26.0;
       _showCounter = prefs.getBool('show_counter') ?? false;
       _language = prefs.getString('language') ?? 'Arabic';
+      _saved = AzkarProgress.decode(prefs.getString('progress'), _saved.period);
+      _isLoaded = true;
     });
+    // Return to where the reader stopped.
+    final lastPage = _filteredAzkar.length - 1;
+    if (_progress.page > 0) _goToPage(_progress.page.clamp(0, lastPage));
+  }
+
+  Future<void> _saveProgress() async {
+    if (!_isLoaded) return;
+    final progress = _saved.encode();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('progress', progress);
   }
 
   Future<void> _saveFont(AzkarFont font) async {
@@ -239,9 +287,10 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
   void _scrollToStart() {
     setState(() {
       _isScrollingToStart = true;
-      _completedZikrs.clear();
+      _progress.clear();
       _resetVersion++;
     });
+    _saveProgress();
     _pageController.animateToPage(
       0,
       duration: const Duration(milliseconds: 1200),
@@ -252,26 +301,37 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
           _isScrollingToStart = false;
           // Mark the first page as done if counter is off
           if (!_showCounter) {
-            _completedZikrs[0] = true;
+            _progress.done.add(0);
           }
         });
+        _saveProgress();
       }
     });
   }
 
   void _markAsDone(int index) {
     setState(() {
-      _completedZikrs[index] = true;
+      _progress.done.add(index);
     });
+    _saveProgress();
+  }
+
+  void _incrementCount(int index, int target) {
+    final count = (_progress.counts[index] ?? 0) + 1;
+    if (count > target) return;
+    setState(() {
+      _progress.counts[index] = count;
+      if (count == target) _progress.done.add(index);
+    });
+    _saveProgress();
   }
 
   void _toggleTimeOfDay() {
     setState(() {
       _isMorning = !_isMorning;
-      _completedZikrs.clear();
       _resetVersion++;
-      _pageController.jumpToPage(0);
     });
+    _goToPage(0);
   }
 
   String t(String key) => _translations[_language]?[key] ?? key;
@@ -289,7 +349,7 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                 child: Container(
-                  padding: const EdgeInsets.all(24),
+                  padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + MediaQuery.paddingOf(context).bottom),
                   decoration: BoxDecoration(
                     color: Colors.black.withOpacity(0.8),
                     border: Border.all(color: Colors.white10),
@@ -520,14 +580,23 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
 
   double _getCompletionPercentage() {
     int total = _filteredAzkar.length;
-    int completed = _completedZikrs.values.where((v) => v).length;
+    int completed = _progress.done.length;
     return total > 0 ? (completed / total) : 0;
   }
 
+  static const double _headerHeight = 66;
+  static const double _footerHeight = 64;
+
   @override
   Widget build(BuildContext context) {
-    double completion = _getCompletionPercentage();
-    
+    final completion = _getCompletionPercentage();
+    final azkar = _filteredAzkar;
+    final safeArea = MediaQuery.paddingOf(context);
+    final controlInsets = EdgeInsets.only(
+      left: 20 + safeArea.left,
+      right: 20 + safeArea.right,
+    );
+
     return Scaffold(
       body: Stack(
         children: [
@@ -545,19 +614,22 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
           PageView.builder(
             controller: _pageController,
             scrollDirection: Axis.vertical,
-            itemCount: _filteredAzkar.length,
+            itemCount: azkar.length,
             itemBuilder: (context, index) {
-              final filtered = _filteredAzkar;
               return AzkarCard(
                 key: ValueKey('zikr_${index}_$_resetVersion'),
-                zikr: filtered[index],
+                zikr: azkar[index],
                 font: _font,
                 fontSize: _baseFontSize,
                 index: index + 1,
-                total: filtered.length,
+                total: azkar.length,
+                // Keep the card clear of the title, buttons and system bars.
+                margin: safeArea +
+                    const EdgeInsets.fromLTRB(24, _headerHeight, 24, _footerHeight),
                 showCounter: _showCounter,
-                onDone: () => _markAsDone(index),
-                onScrollToStart: index == filtered.length - 1 ? _scrollToStart : null,
+                count: _progress.counts[index] ?? 0,
+                onIncrement: () => _incrementCount(index, azkar[index].count),
+                onScrollToStart: index == azkar.length - 1 ? _scrollToStart : null,
                 backToStartLabel: t('back_to_start'),
                 doneMessage: t('done'),
                 categoryLabel: _isMorning ? 'أذكار الصباح' : 'أذكار المساء',
@@ -565,126 +637,142 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
             },
           ),
           Positioned(
-            top: 50,
-            left: 20,
-            right: 20,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                GestureDetector(
-                  onTap: _toggleTimeOfDay,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 400),
-                    curve: Curves.easeInOutCubic,
-                    width: 50,
-                    height: 50,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: _isMorning
-                            ? [const Color(0xFFF5C842), const Color(0xFFE8A317)]
-                            : [const Color(0xFF1A237E), const Color(0xFF283593)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: _isMorning
-                              ? const Color(0xFFF5C842).withOpacity(0.5)
-                              : const Color(0xFF1A237E).withOpacity(0.5),
-                          blurRadius: 15,
-                          spreadRadius: 2,
-                        ),
-                      ],
-                    ),
-                    child: AnimatedSwitcher(
+            top: safeArea.top + 8,
+            left: 0,
+            right: 0,
+            child: Padding(
+              padding: controlInsets,
+              child: Row(
+                children: [
+                  GestureDetector(
+                    onTap: _toggleTimeOfDay,
+                    child: AnimatedContainer(
                       duration: const Duration(milliseconds: 400),
-                      transitionBuilder: (child, anim) => RotationTransition(
-                        turns: Tween(begin: 0.5, end: 1.0).animate(anim),
-                        child: FadeTransition(opacity: anim, child: child),
+                      curve: Curves.easeInOutCubic,
+                      width: 50,
+                      height: 50,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: _isMorning
+                              ? [const Color(0xFFF5C842), const Color(0xFFE8A317)]
+                              : [const Color(0xFF1A237E), const Color(0xFF283593)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: _isMorning
+                                ? const Color(0xFFF5C842).withOpacity(0.5)
+                                : const Color(0xFF1A237E).withOpacity(0.5),
+                            blurRadius: 15,
+                            spreadRadius: 2,
+                          ),
+                        ],
                       ),
-                      child: Icon(
-                        _isMorning ? Icons.wb_sunny_rounded : Icons.nightlight_round,
-                        key: ValueKey(_isMorning),
-                        color: Colors.white,
-                        size: 24,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 400),
+                        transitionBuilder: (child, anim) => RotationTransition(
+                          turns: Tween(begin: 0.5, end: 1.0).animate(anim),
+                          child: FadeTransition(opacity: anim, child: child),
+                        ),
+                        child: Icon(
+                          _isMorning ? Icons.wb_sunny_rounded : Icons.nightlight_round,
+                          key: ValueKey(_isMorning),
+                          color: Colors.white,
+                          size: 24,
+                        ),
                       ),
                     ),
-                  ),
-                ).animate().scale().fadeIn(),
-                
-                Text(
-                  t('app_title'),
-                  style: TextStyle(
-                    fontFamily: _font.family,
-                    fontSize: 32,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                    shadows: [
-                      const Shadow(
-                        blurRadius: 10.0,
-                        color: Colors.black54,
-                        offset: Offset(2.0, 2.0),
+                  ).animate().scale().fadeIn(),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: SizedBox(
+                        height: 50,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            t('app_title'),
+                            style: TextStyle(
+                              fontFamily: _font.family,
+                              fontSize: 32,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                              shadows: const [
+                                Shadow(
+                                  blurRadius: 10.0,
+                                  color: Colors.black54,
+                                  offset: Offset(2.0, 2.0),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                    ],
+                    ).animate().fadeIn(duration: 800.ms).slideY(begin: -0.5, end: 0),
                   ),
-                ).animate().fadeIn(duration: 800.ms).slideY(begin: -0.5, end: 0),
-                
-                IconButton(
-                  onPressed: _openMenu,
-                  icon: const Icon(Icons.menu_rounded, color: Colors.white70, size: 28),
-                ).animate().fadeIn(),
-              ],
+                  IconButton(
+                    onPressed: _openMenu,
+                    icon: const Icon(Icons.menu_rounded, color: Colors.white70, size: 28),
+                  ).animate().fadeIn(),
+                ],
+              ),
             ),
           ),
           Positioned(
-            left: 20,
-            bottom: 40,
-            child: SizedBox(
-              width: 50,
-              height: 50,
-              child: PieChart(
-                PieChartData(
-                  sectionsSpace: 0,
-                  centerSpaceRadius: 15,
-                  sections: [
-                    PieChartSectionData(
-                      color: const Color(0xFFC5A358),
-                      value: completion * 100,
-                      title: '',
-                      radius: 8,
+            left: 0,
+            right: 0,
+            bottom: safeArea.bottom + 8,
+            child: Padding(
+              padding: controlInsets,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: PieChart(
+                      PieChartData(
+                        sectionsSpace: 0,
+                        centerSpaceRadius: 15,
+                        sections: [
+                          PieChartSectionData(
+                            color: const Color(0xFFC5A358),
+                            value: completion * 100,
+                            title: '',
+                            radius: 8,
+                          ),
+                          PieChartSectionData(
+                            color: Colors.white12,
+                            value: (1 - completion) * 100,
+                            title: '',
+                            radius: 8,
+                          ),
+                        ],
+                      ),
                     ),
-                    PieChartSectionData(
-                      color: Colors.white12,
-                      value: (1 - completion) * 100,
-                      title: '',
-                      radius: 8,
-                    ),
-                  ],
-                ),
+                  ).animate().fadeIn(delay: 1.seconds).slideX(begin: -1, end: 0),
+                  const Spacer(),
+                  Row(
+                    children: [
+                      FloatingActionButton.small(
+                        heroTag: 'dec',
+                        onPressed: _decreaseFontSize,
+                        backgroundColor: Colors.white.withOpacity(0.2),
+                        child: const Icon(Icons.remove, color: Colors.white),
+                      ),
+                      const SizedBox(width: 12),
+                      FloatingActionButton.small(
+                        heroTag: 'inc',
+                        onPressed: _increaseFontSize,
+                        backgroundColor: Colors.white.withOpacity(0.2),
+                        child: const Icon(Icons.add, color: Colors.white),
+                      ),
+                    ],
+                  ).animate().fadeIn(delay: 1.seconds).slideX(begin: 1, end: 0),
+                ],
               ),
-            ).animate().fadeIn(delay: 1.seconds).slideX(begin: -1, end: 0),
-          ),
-          Positioned(
-            right: 20,
-            bottom: 40,
-            child: Column(
-              children: [
-                FloatingActionButton.small(
-                  heroTag: 'inc',
-                  onPressed: _increaseFontSize,
-                  backgroundColor: Colors.white.withOpacity(0.2),
-                  child: const Icon(Icons.add, color: Colors.white),
-                ),
-                const SizedBox(height: 12),
-                FloatingActionButton.small(
-                  heroTag: 'dec',
-                  onPressed: _decreaseFontSize,
-                  backgroundColor: Colors.white.withOpacity(0.2),
-                  child: const Icon(Icons.remove, color: Colors.white),
-                ),
-              ],
-            ).animate().fadeIn(delay: 1.seconds).slideX(begin: 1, end: 0),
+            ),
           ),
         ],
       ),
@@ -692,14 +780,16 @@ class _AzkarFeedPageState extends State<AzkarFeedPage> {
   }
 }
 
-class AzkarCard extends StatefulWidget {
+class AzkarCard extends StatelessWidget {
   final Zikr zikr;
   final AzkarFont font;
   final double fontSize;
   final int index;
   final int total;
+  final EdgeInsets margin;
   final bool showCounter;
-  final VoidCallback onDone;
+  final int count;
+  final VoidCallback onIncrement;
   final VoidCallback? onScrollToStart;
   final String backToStartLabel;
   final String doneMessage;
@@ -712,207 +802,264 @@ class AzkarCard extends StatefulWidget {
     required this.fontSize,
     required this.index,
     required this.total,
+    required this.margin,
     required this.showCounter,
-    required this.onDone,
+    required this.count,
+    required this.onIncrement,
     this.onScrollToStart,
     required this.backToStartLabel,
     required this.doneMessage,
     required this.categoryLabel,
   });
 
-  @override
-  State<AzkarCard> createState() => _AzkarCardState();
-}
+  /// Keeps lines readable on tablets.
+  static const double _maxWidth = 640;
 
-class _AzkarCardState extends State<AzkarCard> {
-  int _currentCount = 0;
-
-  void _increment() {
-    if (_currentCount < widget.zikr.count) {
-      setState(() {
-        _currentCount++;
-      });
-      if (_currentCount == widget.zikr.count) {
-        widget.onDone();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(widget.doneMessage, textAlign: TextAlign.center),
-            duration: const Duration(seconds: 1),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+  void _increment(BuildContext context) {
+    if (count >= zikr.count) return;
+    onIncrement();
+    if (count + 1 == zikr.count) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(doneMessage, textAlign: TextAlign.center),
+          duration: const Duration(seconds: 1),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 80.0),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(32),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-            child: Container(
-              padding: const EdgeInsets.all(32),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(32),
-                border: Border.all(
-                  color: Colors.white.withOpacity(0.2),
-                  width: 1,
-                ),
+    return Padding(
+      padding: margin,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Short and wide (a phone on its side): controls go beside the text.
+          final sideBySide = constraints.maxHeight < 360 &&
+              constraints.maxWidth > constraints.maxHeight * 1.4;
+          final compact = constraints.maxHeight < 520;
+          return Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: sideBySide ? double.infinity : _maxWidth,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Top scroll hint
-                  if (widget.index > 1)
-                    Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 16),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.25),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ).animate(onPlay: (c) => c.repeat(reverse: true))
-                     .moveY(begin: -3, end: 3, duration: 1200.ms, curve: Curves.easeInOut),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '${widget.index} / ${widget.total}',
-                        style: TextStyle(
-                          fontFamily: widget.font.family,
-                          color: Colors.white54,
-                          fontSize: 14,
-                        ),
-                      ),
-                      Text(
-                        widget.categoryLabel,
-                        style: TextStyle(
-                          fontFamily: widget.font.family,
-                          color: const Color(0xFFC5A358),
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 30),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Directionality(
-                        textDirection: TextDirection.rtl,
-                        child: Text(
-                          widget.zikr.text,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontFamily: widget.font.family,
-                            fontSize: widget.fontSize,
-                            color: Colors.white,
-                            height: widget.font.lineHeight,
-                            leadingDistribution: TextLeadingDistribution.even,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (widget.zikr.description != null) ...[
-                    const SizedBox(height: 20),
-                    Text(
-                      widget.zikr.description!,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: widget.font.family,
-                        fontSize: 14,
-                        color: Colors.white70,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 40),
-                  
-                  if (widget.showCounter)
-                    GestureDetector(
-                      onTap: _increment,
-                      child: Container(
-                        width: 100,
-                        height: 100,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF064D3B), Color(0xFF0A7D60)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF064D3B).withOpacity(0.5),
-                              blurRadius: 15,
-                              spreadRadius: 2,
-                            ),
-                          ],
-                        ),
-                        child: Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                '$_currentCount',
-                                style: const TextStyle(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              Text(
-                                '/ ${widget.zikr.count}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.white70,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ).animate(target: _currentCount == widget.zikr.count ? 1 : 0)
-                     .shimmer(duration: 1200.ms, color: Colors.white24)
-                     .scale(begin: const Offset(1, 1), end: const Offset(1.1, 1.1), duration: 200.ms, curve: Curves.easeOut),
-                  
-                  if (widget.onScrollToStart != null) ...[
-                    const SizedBox(height: 20),
-                    TextButton.icon(
-                      onPressed: widget.onScrollToStart,
-                      icon: const Icon(Icons.keyboard_double_arrow_up, color: Color(0xFFC5A358)),
-                      label: Text(
-                        widget.backToStartLabel,
-                        style: TextStyle(fontFamily: widget.font.family, color: const Color(0xFFC5A358), fontSize: 18),
-                      ),
-                    ).animate().fadeIn(delay: 500.ms).slideY(begin: 0.5, end: 0),
-                  ],
-                  // Bottom scroll hint
-                  if (widget.index < widget.total)
-                    Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(top: 16),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.25),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ).animate(onPlay: (c) => c.repeat(reverse: true))
-                     .moveY(begin: 3, end: -3, duration: 1200.ms, curve: Curves.easeInOut),
-                ],
+              child: _buildCard(context, compact: compact, sideBySide: sideBySide),
+            ),
+          );
+        },
+      ),
+    ).animate().fadeIn(duration: 600.ms).scale(begin: const Offset(0.9, 0.9), end: const Offset(1, 1));
+  }
+
+  Widget _buildCard(
+    BuildContext context, {
+    required bool compact,
+    required bool sideBySide,
+  }) {
+    final radius = BorderRadius.circular(compact ? 24 : 32);
+    final description = zikr.description == null
+        ? null
+        : MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.3,
+            child: Text(
+              zikr.description!,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: font.family,
+                fontSize: 14,
+                color: Colors.white70,
+                fontStyle: FontStyle.italic,
               ),
             ),
+          );
+    final controls = [
+      if (sideBySide && description != null) description,
+      if (showCounter) _buildCounter(context, compact ? 76 : 100),
+      if (onScrollToStart != null) _buildBackToStart(),
+    ];
+    final gap = SizedBox(height: compact ? 8 : 20);
+
+    return ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
+        child: Container(
+          padding: compact
+              ? const EdgeInsets.symmetric(horizontal: 20, vertical: 12)
+              : const EdgeInsets.all(32),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.12),
+            borderRadius: radius,
+            border: Border.all(
+              color: Colors.white.withOpacity(0.2),
+              width: 1,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (index > 1)
+                _buildScrollHint(isTop: true, spacing: compact ? 6 : 16),
+              // Labels grow less than the zikr so they never crowd it out.
+              MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: _buildTitleRow(),
+              ),
+              SizedBox(height: compact ? 4 : 24),
+              Flexible(
+                child: sideBySide
+                    ? Row(
+                        children: [
+                          Expanded(child: _buildText()),
+                          const SizedBox(width: 16),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 180),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Column(
+                                spacing: 8,
+                                children: controls,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : _buildText(),
+              ),
+              if (!sideBySide && description != null) ...[gap, description],
+              if (!sideBySide) ...[
+                SizedBox(height: compact ? 0 : 20),
+                for (final control in controls) ...[gap, control],
+              ],
+              if (index < total)
+                _buildScrollHint(isTop: false, spacing: compact ? 6 : 16),
+            ],
           ),
         ),
       ),
-    ).animate().fadeIn(duration: 600.ms).scale(begin: const Offset(0.9, 0.9), end: const Offset(1, 1));
+    );
+  }
+
+  Widget _buildTitleRow() {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            '$index / $total',
+            style: TextStyle(
+              fontFamily: font.family,
+              color: Colors.white54,
+              fontSize: 14,
+            ),
+          ),
+        ),
+        Text(
+          categoryLabel,
+          style: TextStyle(
+            fontFamily: font.family,
+            color: const Color(0xFFC5A358),
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const Spacer(),
+      ],
+    );
+  }
+
+  Widget _buildText() {
+    return SingleChildScrollView(
+      child: Text(
+        zikr.text,
+        textDirection: TextDirection.rtl,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontFamily: font.family,
+          fontSize: fontSize,
+          color: Colors.white,
+          height: font.lineHeight,
+          leadingDistribution: TextLeadingDistribution.even,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCounter(BuildContext context, double size) {
+    return GestureDetector(
+      onTap: () => _increment(context),
+      child: Container(
+        width: size,
+        height: size,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: const LinearGradient(
+            colors: [Color(0xFF064D3B), Color(0xFF0A7D60)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF064D3B).withOpacity(0.5),
+              blurRadius: 15,
+              spreadRadius: 2,
+            ),
+          ],
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            children: [
+              Text(
+                '$count',
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              Text(
+                '/ ${zikr.count}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.white70,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ).animate(target: count == zikr.count ? 1 : 0)
+     .shimmer(duration: 1200.ms, color: Colors.white24)
+     .scale(begin: const Offset(1, 1), end: const Offset(1.1, 1.1), duration: 200.ms, curve: Curves.easeOut);
+  }
+
+  Widget _buildBackToStart() {
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: TextButton.icon(
+        onPressed: onScrollToStart,
+        icon: const Icon(Icons.keyboard_double_arrow_up, color: Color(0xFFC5A358)),
+        label: Text(
+          backToStartLabel,
+          style: TextStyle(fontFamily: font.family, color: const Color(0xFFC5A358), fontSize: 18),
+        ),
+      ),
+    ).animate().fadeIn(delay: 500.ms).slideY(begin: 0.5, end: 0);
+  }
+
+  Widget _buildScrollHint({required bool isTop, required double spacing}) {
+    final distance = isTop ? 3.0 : -3.0;
+    return Container(
+      width: 40,
+      height: 4,
+      margin: isTop ? EdgeInsets.only(bottom: spacing) : EdgeInsets.only(top: spacing),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.25),
+        borderRadius: BorderRadius.circular(2),
+      ),
+    ).animate(onPlay: (c) => c.repeat(reverse: true))
+     .moveY(begin: -distance, end: distance, duration: 1200.ms, curve: Curves.easeInOut);
   }
 }
