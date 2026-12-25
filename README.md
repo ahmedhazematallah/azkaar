@@ -39,6 +39,9 @@ Configure your upload key in `~/android-keys/azkaar/key.properties` using the [s
 
 The script uses the version from `pubspec.yaml` to save files such as `releases/1.6.2+8/scroll_azkaar-1.6.2+8.apk` and the matching `.aab`. Rebuilding the same version replaces the selected formats. Git ignores `releases/`, and `flutter clean` leaves it intact.
 
+#### Release from GitHub
+Bump `version` in `pubspec.yaml` on `main`, then run **Actions → Android release → Run workflow**. It tests, builds and signs the APK and AAB, then publishes them as a GitHub release. The signing key is stored as secrets in the `release` environment, which only `main` can use. Upload the AAB to Play Console yourself.
+
 ## Credits
 Azkar content sourced from [Azkaar Tripod](https://azkaar.tripod.com/azkar.htm).
 Designed and built with ❤️ by Antigravity.
